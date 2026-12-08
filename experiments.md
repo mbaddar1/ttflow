@@ -365,15 +365,15 @@ The width-128 time includes one slow run; its median is about 90 s. The depth 5 
 * **Operational note.** As in Experiments # 2–3, `inference_and_evaluation.py` often segfaults after finishing. In this experiment it also often **deadlocked while saving the inference figure**: 22 of 40 runs, always after the Sinkhorn results were logged. A watchdog killed those runs. Every one of the 40 models has complete Sinkhorn results.
 
 ___
-### Experiment # 5 (planned)
+### Experiment # 6 (planned)
 **FTT as the $v_t$ approximator during reflow, with temporal segmentation (NN teacher → FTT student)**
 
-> Renumbered from Experiment # 4. The NN teacher → smaller NN student version of the same segmentation idea is Experiment # 6 (see [WORK_PLAN.md](WORK_PLAN.md)). Experiment # 4 is now the width and depth study of the regression NN.
+> Renumbered from Experiment # 4. The NN teacher → smaller NN student version of the same segmentation idea comes first, as Experiment # 5 (see [WORK_PLAN.md](WORK_PLAN.md)); its best NN student is the baseline here. Experiment # 4 is now the width and depth study of the regression NN.
 
 #### Motivation
 Experiment # 3 (many-well, total dim 8, many-well dim 8) shows that the reflow step with the regression NN gives degenerate results. 2-RecFlow is worse than 1-RecFlow both visually (see the inference figures) and in Sinkhorn divergence: the average Sinkhorn Δ grows from 0.081–0.088 to 0.149–0.153 (+80%), and it is significantly worse at 14–15 of 15 blur values for every solver. Experiment # 2 shows the same trend, more weakly (+30%).
 
-Experiment # 5 therefore tests a different approximator for $v_t$ during the reflow process: a **functional tensor train (FTT)** instead of the NN.
+Experiment # 6 therefore tests a different approximator for $v_t$ during the reflow process: a **functional tensor train (FTT)** instead of the NN.
 
 #### Inspiration
 - **PeRFlow** ([Yan et al., 2024](https://arxiv.org/abs/2405.07510)): splits the time interval into $K$ segments $0 = t_0 < t_1 < \dots < t_K = 1$ and performs the reflow (straightening) separately inside each segment, using a pretrained flow as the teacher.
