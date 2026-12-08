@@ -269,10 +269,106 @@ Click an image to open it at full size. Inference = base distribution, target an
 | `dopri8` | <a href="experiments_and_results/13/2-RecFlow/dopri8/inference_many_well_model_arch_VelocityFieldRegressionNet_data_params_many_well_total_data_dim_8_many_well_dim_8_timestamp_2026-11-19T18%3A54%3A11.595455_trajectory_model_global_ode_solver_method_dopri8_num_reflows_1.png"><img src="experiments_and_results/13/2-RecFlow/dopri8/inference_many_well_model_arch_VelocityFieldRegressionNet_data_params_many_well_total_data_dim_8_many_well_dim_8_timestamp_2026-11-19T18%3A54%3A11.595455_trajectory_model_global_ode_solver_method_dopri8_num_reflows_1.png" width="380"></a> | <a href="experiments_and_results/13/2-RecFlow/dopri8/trajectory_many_well_VelocityFieldRegressionNet_num_reflows_1_many_well_total_data_dim%3D8%2C%20many_well_dim%3D8_dopri8_2026-11-19T18%3A54%3A11.595455.png"><img src="experiments_and_results/13/2-RecFlow/dopri8/trajectory_many_well_VelocityFieldRegressionNet_num_reflows_1_many_well_total_data_dim%3D8%2C%20many_well_dim%3D8_dopri8_2026-11-19T18%3A54%3A11.595455.png" width="380"></a> |
 
 ___
+### Experiment # 4
+**Many-well, total dim 8, many-well dim 8: which width and depth of the regression NN give the best out-of-sample Sinkhorn?**
+
+**Question.** What is the best hyperparameter configuration of `VelocityFieldRegressionNet` in terms of **width** (hidden dim) and **depth**, using the Sinkhorn divergence between generated samples and the held-out eval samples as the metric?
+
+**Design.** Two stages, each configuration trained **5 times independently**:
+1. **Width sweep** at depth 2: hidden dim ∈ {32, 64, 128, 256, 512}.
+2. **Depth sweep** at the best width from stage 1 (256): depth ∈ {2, 3, 4, 5}. Depth 2 reuses the five width-256 runs from stage 1.
+
+Training does not set a seed, so the 5 runs differ in weight initialisation and data shuffling. Inference uses a fixed seed (42), so every model starts from the same prior samples.
+
+**Setup**
+* Data snapshot: `data-snapshots/experimental/data_snapshot_many_well_data_dim_8_many_well_dim_8_n_train_500000_n_test_200000_n_eval_200000_timestamp_2026-11-18T20:31:13.605688.pkl` (same as Experiment # 3)
+* Model: `VelocityFieldRegressionNet`, global trajectory model, Gaussian prior, 1-RecFlow (0 reflows), Adam, lr 1e-3, batch size 2048, 200 epochs (no run stopped early), regularisation λ = 1e-3
+* Inference: `dopri8`, 1000 time points, 200,000 samples. Sinkhorn protocol as in the overview (15 blurs, 5 repeats of 10,000-sample subsets).
+* **Reported uncertainty is between training runs:** each cell is the mean ± std (n−1) over the **5 trained models** of each model's Sinkhorn value (itself a mean over 5 subset repeats). This is a different spread from the Experiment # 1–3 tables, where the std is over subset repeats of a single model.
+* Model artifacts: `models/experimental/nn_expressiveness_depth_{2,3,4,5}/` (5 models per configuration)
+* Scripts: `scripts/experiment_nn_expressiveness.sh` (training, `N_RUNS`, `HIDDEN_DIMS`, `NN_DEPTHS`) and `scripts/inference_several_models.sh` (inference)
+* Source of results:
+  * Training: `logs/experiment_nn_expressiveness_2026-11-26T09-49-36.log` (width), `logs/experiment_nn_expressiveness_2026-11-30T12-31-31.log` (depth)
+  * Inference: `logs/inference_eval_nn_depth_2_5runs.log` (width), `logs/inference_eval_nn_width_256_depth_3_4_5_5runs.log` (depth)
+
+#### Summary
+
+Sinkhorn Δ = generated–real minus real–real, averaged over blur ≤ 0.2 (7 blurs), computed per model and then mean ± std over the 5 models. *p* = Welch t-test of each configuration's 5 Sinkhorn Δ values against width 256, depth 2.
+
+| Width | Depth | Params | Test MSE | Sinkhorn Δ (blur ≤ 0.2) | Best / worst run Δ | *p* vs 256 / 2 | `dopri8` time (s) |
+|---|---|---|---|---|---|---|---|
+| 32 | 2 | 1.6k | 1.4870 ± 0.0011 | 0.162 ± 0.054 | 0.097 / 0.222 | 0.10 | 44 ± 11 |
+| 64 | 2 | 5.3k | 1.4789 ± 0.0025 | 0.126 ± 0.060 | 0.062 / 0.211 | 0.50 | 69 ± 24 |
+| 128 | 2 | 18.8k | 1.4789 ± 0.0027 | 0.115 ± 0.023 | 0.083 / 0.148 | 0.59 | 135 ± 117 |
+| **256** | **2** | **70.4k** | 1.4763 ± 0.0019 | **0.102 ± 0.047** | 0.056 / 0.158 | n/a | 94 ± 13 |
+| 512 | 2 | 272k | 1.4797 ± 0.0035 | 0.133 ± 0.026 | 0.089 / 0.148 | 0.23 | 191 ± 35 |
+| 256 | 3 | 136k | 1.4721 ± 0.0032 | 0.112 ± 0.037 | 0.071 / 0.160 | 0.70 | 137 ± 8 |
+| 256 | 4 | 202k | **1.4697 ± 0.0034** | **0.094 ± 0.056** | 0.041 / 0.156 | 0.83 | 202 ± 8 |
+| 256 | 5 | 268k | 1.4814 ± 0.0243 | 0.111 ± 0.026 | 0.072 / 0.142 | 0.70 | 246 ± 11 |
+
+The width-128 time includes one slow run; its median is about 90 s. The depth 5 test MSE includes one outlier run at 1.524. The other four runs are 1.467–1.475.
+
+#### Sinkhorn divergence, width sweep (depth 2): real vs generated (mean ± std over 5 trained models)
+
+| blur | real–real (floor) | width 32 | width 64 | width 128 | width 256 | width 512 |
+|---|---|---|---|---|---|---|
+| 0.01 | 0.3306 | 0.5072 ± 0.0563 | 0.4709 ± 0.0673 | 0.4460 ± 0.0292 | 0.4363 ± 0.0472 | 0.4789 ± 0.0284 |
+| 0.02 | 0.3443 | 0.5030 ± 0.0510 | 0.4668 ± 0.0577 | 0.4527 ± 0.0226 | 0.4421 ± 0.0527 | 0.4725 ± 0.0335 |
+| 0.05 | 0.3359 | 0.5011 ± 0.0530 | 0.4641 ± 0.0675 | 0.4558 ± 0.0251 | 0.4390 ± 0.0497 | 0.4695 ± 0.0249 |
+| 0.06582 | 0.3356 | 0.4820 ± 0.0532 | 0.4443 ± 0.0460 | 0.4455 ± 0.0233 | 0.4242 ± 0.0382 | 0.4623 ± 0.0260 |
+| 0.1 | 0.3364 | 0.4872 ± 0.0548 | 0.4488 ± 0.0577 | 0.4419 ± 0.0198 | 0.4266 ± 0.0404 | 0.4585 ± 0.0196 |
+| 0.1646 | 0.3143 | 0.4722 ± 0.0526 | 0.4435 ± 0.0557 | 0.4328 ± 0.0211 | 0.4246 ± 0.0501 | 0.4489 ± 0.0327 |
+| 0.2 | 0.2986 | 0.4737 ± 0.0624 | 0.4395 ± 0.0730 | 0.4247 ± 0.0269 | 0.4137 ± 0.0548 | 0.4380 ± 0.0266 |
+| 0.3291 | 0.2260 | 0.3918 ± 0.0599 | 0.3534 ± 0.0651 | 0.3386 ± 0.0269 | 0.3299 ± 0.0595 | 0.3593 ± 0.0282 |
+| 0.5 | 0.1473 | 0.2984 ± 0.0518 | 0.2788 ± 0.0685 | 0.2531 ± 0.0195 | 0.2345 ± 0.0483 | 0.2704 ± 0.0353 |
+| 0.6582 | 0.1095 | 0.2258 ± 0.0501 | 0.1987 ± 0.0587 | 0.1870 ± 0.0144 | 0.1717 ± 0.0390 | 0.1981 ± 0.0182 |
+| 1 | 0.0566 | 0.1162 ± 0.0245 | 0.1137 ± 0.0340 | 0.0988 ± 0.0118 | 0.0961 ± 0.0252 | 0.1120 ± 0.0194 |
+| 1.316 | 0.0251 | 0.0541 ± 0.0114 | 0.0525 ± 0.0167 | 0.0483 ± 0.0075 | 0.0454 ± 0.0091 | 0.0546 ± 0.0090 |
+| 2 | 0.0063 | 0.0206 ± 0.0051 | 0.0231 ± 0.0103 | 0.0212 ± 0.0057 | 0.0180 ± 0.0055 | 0.0256 ± 0.0055 |
+| 5 | 0.0013 | 0.0086 ± 0.0026 | 0.0136 ± 0.0082 | 0.0114 ± 0.0047 | 0.0091 ± 0.0034 | 0.0138 ± 0.0040 |
+| 10 | 0.0013 | 0.0094 ± 0.0028 | 0.0136 ± 0.0083 | 0.0104 ± 0.0043 | 0.0090 ± 0.0048 | 0.0130 ± 0.0050 |
+
+#### Sinkhorn divergence, depth sweep (width 256): real vs generated (mean ± std over 5 trained models)
+
+| blur | real–real (floor) | depth 2 | depth 3 | depth 4 | depth 5 |
+|---|---|---|---|---|---|
+| 0.01 | 0.3306 | 0.4363 ± 0.0472 | 0.4537 ± 0.0469 | 0.4251 ± 0.0556 | 0.4444 ± 0.0236 |
+| 0.02 | 0.3443 | 0.4421 ± 0.0527 | 0.4570 ± 0.0431 | 0.4337 ± 0.0543 | 0.4532 ± 0.0337 |
+| 0.05 | 0.3359 | 0.4390 ± 0.0497 | 0.4478 ± 0.0260 | 0.4389 ± 0.0572 | 0.4480 ± 0.0253 |
+| 0.06582 | 0.3356 | 0.4242 ± 0.0382 | 0.4362 ± 0.0340 | 0.4227 ± 0.0570 | 0.4384 ± 0.0234 |
+| 0.1 | 0.3364 | 0.4266 ± 0.0404 | 0.4424 ± 0.0338 | 0.4205 ± 0.0467 | 0.4378 ± 0.0257 |
+| 0.1646 | 0.3143 | 0.4246 ± 0.0501 | 0.4257 ± 0.0369 | 0.4155 ± 0.0580 | 0.4349 ± 0.0248 |
+| 0.2 | 0.2986 | 0.4137 ± 0.0548 | 0.4188 ± 0.0440 | 0.3987 ± 0.0636 | 0.4182 ± 0.0326 |
+| 0.3291 | 0.2260 | 0.3299 ± 0.0595 | 0.3373 ± 0.0410 | 0.3145 ± 0.0514 | 0.3347 ± 0.0301 |
+| 0.5 | 0.1473 | 0.2345 ± 0.0483 | 0.2636 ± 0.0319 | 0.2345 ± 0.0516 | 0.2621 ± 0.0395 |
+| 0.6582 | 0.1095 | 0.1717 ± 0.0390 | 0.1819 ± 0.0233 | 0.1762 ± 0.0549 | 0.1922 ± 0.0264 |
+| 1 | 0.0566 | 0.0961 ± 0.0252 | 0.1066 ± 0.0197 | 0.1001 ± 0.0347 | 0.1108 ± 0.0185 |
+| 1.316 | 0.0251 | 0.0454 ± 0.0091 | 0.0542 ± 0.0083 | 0.0547 ± 0.0190 | 0.0623 ± 0.0147 |
+| 2 | 0.0063 | 0.0180 ± 0.0055 | 0.0244 ± 0.0046 | 0.0263 ± 0.0131 | 0.0312 ± 0.0104 |
+| 5 | 0.0013 | 0.0091 ± 0.0034 | 0.0154 ± 0.0033 | 0.0167 ± 0.0126 | 0.0218 ± 0.0089 |
+| 10 | 0.0013 | 0.0090 ± 0.0048 | 0.0146 ± 0.0044 | 0.0172 ± 0.0118 | 0.0220 ± 0.0103 |
+
+#### Analysis
+* **Answer to the question: width 256, depth 2.** It has the lowest mean Sinkhorn at 14 of 15 blurs in the width sweep. In the depth sweep only depth 4 matches it (Sinkhorn Δ 0.094 vs 0.102). Depth 4 has 2.9× the parameters and is 2.1× slower at inference (202 s vs 94 s). Width 256, depth 2 is therefore the best choice for quality per parameter and per inference second.
+* **No difference between configurations is statistically significant with 5 runs.** The spread between training runs (std 0.023–0.060 in Sinkhorn Δ) is as large as the differences between configurations. Against width 256, depth 2, every *p* is ≥ 0.10. The closest is width 32, which is 0.060 worse with *p* = 0.10. The ranking above is the best estimate from this data, not a proven ordering. With these effect sizes and spreads, about 10–12 runs per configuration would be needed to separate width 32 from width 256 at *p* < 0.05 with 80% power.
+* **Trends, read with that caveat:**
+  * **Width:** quality improves from 32 to 128–256 and drops back at 512. Hyperparameters were not retuned for the widest network, so the drop at 512 may partly be undertraining rather than too much capacity.
+  * **Depth:** no monotone trend; depths 2 and 4 come out ahead of 3 and 5. At coarse scales (blur ≥ 1.3) depth 2 is the best configuration of all, and deeper networks are progressively worse. At blur 10, depth 2 scores 0.009 against 0.022 for depth 5.
+* **Test MSE does not predict Sinkhorn.**
+  * Test MSE separates configurations clearly, where Sinkhorn does not: width 32 vs 256 has *p* < 1e-4, and depth 2 vs 4 has *p* = 0.009.
+  * Those differences don't carry over to the samples. Going from depth 2 to 4 lowers the test MSE steadily, yet the Sinkhorn values stay within noise.
+  * The depth-5 run with by far the worst test MSE (1.524) produced one of the best sample sets (Sinkhorn 0.408 at blur 0.01).
+  * Choose models by a metric computed on generated samples, not by the flow-matching loss.
+* **Capacity is not what limits quality.** Every configuration stays well above the real–real floor at every blur. The best mean is still about 0.09 above the floor at blur 0.01, a gap larger than the whole range covered by width and depth. With 1-RecFlow, the flow-matching target averages over crossing trajectories, which sets a floor that a bigger network cannot get below. Improvements should come from the coupling and trajectory side (reflow, segmentation) rather than from more capacity.
+* **Relation to Experiment # 3.** Experiment # 3's 1-RecFlow model (width 128, depth 2, a single run) had Sinkhorn Δ 0.081–0.088. The 5-run width-128 range here is 0.083–0.148, so that single run was at the lucky end of the spread. Comparisons with that model in Experiments # 3 and # 5 should allow for variation between runs of about ±0.03–0.05.
+* **Single-run sweeps are misleading.** A first single-run width sweep (25 Nov, `logs/inference_eval_nn_diff_dims.log`) gave a zig-zag with 512 worst and 64 and 256 best. Averaging over 5 runs per configuration produces the smoother curve above.
+* **Operational note.** As in Experiments # 2–3, `inference_and_evaluation.py` often segfaults after finishing. In this experiment it also often **deadlocked while saving the inference figure**: 22 of 40 runs, always after the Sinkhorn results were logged. A watchdog killed those runs. Every one of the 40 models has complete Sinkhorn results.
+
+___
 ### Experiment # 5 (planned)
 **FTT as the $v_t$ approximator during reflow, with temporal segmentation (NN teacher → FTT student)**
 
-> Renumbered from Experiment # 4. Experiment # 4 is now the NN teacher → smaller NN student version of the same segmentation idea; see [WORK_PLAN.md](WORK_PLAN.md).
+> Renumbered from Experiment # 4. The NN teacher → smaller NN student version of the same segmentation idea is Experiment # 6 (see [WORK_PLAN.md](WORK_PLAN.md)). Experiment # 4 is now the width and depth study of the regression NN.
 
 #### Motivation
 Experiment # 3 (many-well, total dim 8, many-well dim 8) shows that the reflow step with the regression NN gives degenerate results. 2-RecFlow is worse than 1-RecFlow both visually (see the inference figures) and in Sinkhorn divergence: the average Sinkhorn Δ grows from 0.081–0.088 to 0.149–0.153 (+80%), and it is significantly worse at 14–15 of 15 blur values for every solver. Experiment # 2 shows the same trend, more weakly (+30%).

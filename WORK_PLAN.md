@@ -27,7 +27,7 @@ Tickets: <https://github.com/mbaddar1/ttflow/issues>
 - *Minimal expressive power:* the TT ranks (and basis degree) at which the segment's fit error stops improving.
 - *Approximate:* reaching a fixed tolerance on the per-segment velocity error, or on final sample quality (Sinkhorn gap).
 
-**How it is tested.** (a) separate FTTs vs. one time-parameterised FTT (Experiment 5); (b) rank-per-segment profile from DMRG (Experiment 5); (c) vs. the smallest NN student (Experiment 4). If (c) fails, the conclusion is that segmentation helps but FTTs don't exploit it better than small NNs.
+**How it is tested.** (a) separate FTTs vs. one time-parameterised FTT (Experiment 5); (b) rank-per-segment profile from DMRG (Experiment 5); (c) vs. the smallest NN student (Experiment 6). If (c) fails, the conclusion is that segmentation helps but FTTs don't exploit it better than small NNs.
 
 **Caution.** DMRG finds a rank that fits the training data, not necessarily the true minimum. Report rank stability across seeds and truncation thresholds, and check that ALS at the fixed rank reaches the same error.
 
@@ -59,7 +59,7 @@ Tickets: <https://github.com/mbaddar1/ttflow/issues>
 - **Deliverable:** `docs/02-piecewise-linearization-for-flow-models-an-inference-optimization-perspective.md`
   (*Piecewise Linearization for Flow Models: An Inference Optimization Perspective*)
 
-### 3. Experiment 4: PeRFlow segmentation, NN teacher → smaller NN student — _ticket: TBD_
+### 3. Experiment 6: PeRFlow segmentation, NN teacher → smaller NN student — _ticket: TBD_
 
 - [ ] **First: debug reflow.** Experiment #3 found 2-RecFlow about 80% worse than 1-RecFlow on `many_well` d=8. Before building on reflow-style training, check teacher sample quality, the number of reflow pairs and how the student is initialised.
 - [ ] **Decide `many_well_dim` for each $d$:** all dimensions as wells (16 / 256 / 65,536 modes) or a fixed number of wells plus Gaussian dimensions (constant mode count), so that dimension and mode-count effects are not confused.
@@ -71,19 +71,19 @@ Tickets: <https://github.com/mbaddar1/ttflow/issues>
   - How small can the student be relative to the teacher?
   - How do **inference quality** and **inference speed** change with **student size** and **number of segments $K$**?
   - How do these trade-offs change with **dimension** $d = 8, 16, 32$?
-- **Deliverable:** code plus results in `experiments_and_results/` (Experiment 4).
+- **Deliverable:** code plus results in `experiments_and_results/` (Experiment 6).
 
-### 4. Document Experiment 4 in `experiments.md` — _ticket: TBD_
+### 4. Document Experiment 6 in `experiments.md` — _ticket: TBD_
 
-- [ ] Write the Experiment 4 entry in [`experiments.md`](experiments.md): setup, quality vs. size vs. $K$ tables, speed results, figures and conclusions.
+- [ ] Write the Experiment 6 entry in [`experiments.md`](experiments.md): setup, quality vs. size vs. $K$ tables, speed results, figures and conclusions.
 
 ### 5. Experiment 5: PeRFlow segmentation, NN teacher → FTT student — _ticket: TBD_
 
-- [ ] Same teachers, datasets ($d \in \{8, 16, 32\}$) and PeRFlow segment loss as Experiment 4, but the student is a **functional tensor train (FTT)**.
+- [ ] Same teachers, datasets ($d \in \{8, 16, 32\}$) and PeRFlow segment loss as Experiment 6, but the student is a **functional tensor train (FTT)**.
 - [ ] Compare two architectural paradigms:
   - **(a) Separate FTTs**, one per segment.
   - **(b) One FTT with time as an input**, similar to the PeRFlow paper.
-- [ ] Use the best NN student from Experiment 4 as the baseline (quality, speed, number of parameters).
+- [ ] Use the best NN student from Experiment 6 as the baseline (quality, speed, number of parameters).
 - [ ] Use DMRG rank adaptation to find the minimal TT rank per segment at a fixed tolerance (tests hypothesis parts a–c).
 - **Deliverable:** code plus results in `experiments_and_results/` (Experiment 5).
 
@@ -96,8 +96,8 @@ Tickets: <https://github.com/mbaddar1/ttflow/issues>
 
 ### Later: more expressive NN architectures — _ticket: TBD_
 
-- [ ] Repeat Experiments 4 and 5 with a more sophisticated velocity network (e.g. U-Net) as teacher and/or NN student.
-  All NNs in Experiments 4 and 5 are the simple `VelocityFieldRegressionNet`.
+- [ ] Repeat Experiments 5 and 6 with a more sophisticated velocity network (e.g. U-Net) as teacher and/or NN student.
+  All NNs in Experiments 5 and 6 are the simple `VelocityFieldRegressionNet`.
 
 ---
 
