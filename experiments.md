@@ -366,37 +366,19 @@ The width-128 time includes one slow run; its median is about 90 s. The depth 5 
 
 ___
 ### Experiment # 6 (planned)
-**FTT as the $v_t$ approximator during reflow, with temporal segmentation (NN teacher → FTT student)**
+#### Objective
 
-> Renumbered from Experiment # 4. The NN teacher → smaller NN student version of the same segmentation idea comes first, as Experiment # 5 (see [WORK_PLAN.md](WORK_PLAN.md)); its best NN student is the baseline here. Experiment # 4 is now the width and depth study of the regression NN.
+Explore the possibility of applying functional tensor trains (FTT) as a one-step distillation model. The main purpose is to explore how FTT, as a low-rank architecture, can capture the essence of the reflow model, and whether one-step generation is feasible with this low-rank structure. Furthermore, explore how DMRG can help adaptively determine the ranks required to generate results with acceptable accuracy. This experiment is inspired by the work done in [Instaflow](https://arxiv.org/abs/2309.06380). 
 
 #### Motivation
-Experiment # 3 (many-well, total dim 8, many-well dim 8) shows that the reflow step with the regression NN gives degenerate results. 2-RecFlow is worse than 1-RecFlow both visually (see the inference figures) and in Sinkhorn divergence: the average Sinkhorn Δ grows from 0.081–0.088 to 0.149–0.153 (+80%), and it is significantly worse at 14–15 of 15 blur values for every solver. Experiment # 2 shows the same trend, more weakly (+30%).
 
-Experiment # 6 therefore tests a different approximator for $v_t$ during the reflow process: a **functional tensor train (FTT)** instead of the NN.
+The main challenge in the flow matching problem is to approximate the instantaneous velocity $v(x_t,t;\theta)$. This requires a model with high expressive capacity. Neural networks (especially those with specialized architectures such as U-Nets) are well suited to this, but it poses a challenge for functional tensor trains. Hence, when FTT is applied to the flow matching problem, one approach to alleviate its limited expressiveness is to approximate a separate FTT at each discretized time point along the trajectory, as done in [Tensor-Train Diffusion](https://arxiv.org/pdf/2607.06841).
 
-#### Inspiration
-- **PeRFlow** ([Yan et al., 2024](https://arxiv.org/abs/2405.07510)): splits the time interval into $K$ segments $0 = t_0 < t_1 < \dots < t_K = 1$ and performs the reflow (straightening) separately inside each segment, using a pretrained flow as the teacher.
-- **Tensor Train Diffusion** ([Gruhlke et al., 2026](https://arxiv.org/abs/2607.06841)): discretizes time into $N$ steps and fits a separate FTT $\hat V_n$ for each time step, solving backward in time. The TT ranks adapt over time (they shrink as the distribution approaches the Gaussian prior).
-- **NN → TT distillation script** ([`distill_nn_to_tt.py`](https://github.com/mbaddar1/TT-flow-matching-meigel/blob/main/experiments/distill_nn_to_tt.py), by my supervisor): trains an NN velocity field, then fits a TT velocity field to the NN's predictions $v_{NN}(z, t)$ (teacher → student distillation), and compares it with a TT trained directly with flow matching. It fits one TT over the whole time interval $[0, 1]$.
 
-**The shared idea is temporal segmentation.** Both PeRFlow and Tensor Train Diffusion avoid fitting one function over the whole time interval: they split time into pieces and fit a simpler approximator on each piece. This looks like a way to control how complex the trajectory approximation has to be. Each segment only has to represent a short, nearly straight part of the flow, which should need a lower TT rank and polynomial degree than one global $v(x, t)$.
+My hypothesis is that applying FTT for velocity approximation within a one-step reflow distillation process can address two problems: expressiveness and memory efficiency.
 
-#### Plan
-1. **Dataset:** many-well, total dim 8, many-well dim 8 (same data snapshot as Experiment # 3), so the results compare directly.
-2. **Teacher:** the 1-RecFlow NN from Experiment # 3.
-3. **Reflow targets:** generate couplings $(x_0, \hat x_1)$ with the teacher, then split $[0, 1]$ into $K$ segments and get the segment endpoints $(x_{t_k}, x_{t_{k+1}})$ from the teacher trajectories, as in PeRFlow.
-4. **Students:** fit one FTT $v_k(x_t, t)$ per segment on the straight-line targets inside that segment.
-5. **Baseline:** the 2-RecFlow NN from Experiment # 3 (a single global NN trained on the same reflow couplings).
-6. **Sweeps:** number of segments $K$ (including $K = 1$, a single global FTT as in the distillation script), TT rank, and polynomial degree.
+**Flow matching complexity with FTT**: to model the velocity $v(x_t,t;\theta)$, there are two approaches: either concatenate $(x_t, t)$ as input to the FTT, or approximate separate FTTs at discretized time points. The first approach needs higher ranks, especially in higher dimensions, which can lead to high computational demands for ALS and DMRG and may also wipe out the memory efficiency of TTs. The second approach, used in [TTD](https://arxiv.org/pdf/2607.06841), requires a large number of time steps (from $2^8$ up to $2^{13}$ FTTs in their experiments); since a separate FTT is stored for each time step, memory requirements grow linearly with the number of time steps.
 
-#### Evaluation
-- Sinkhorn Δ over the same blur range as Experiments # 1–3, on the 200,000 eval samples
-- Inference figures and trajectory plots, to check mode coverage and mass between wells
-- Inference time for `euler`, `rk4` and `dopri8` (straighter flows should make `dopri8` faster)
-- Model size (number of parameters) and training time, FTT vs NN
+**Reflow/distillation simplification** : Another point is that applying FTT directly as the approximator for the velocity (in the case of rectified flow) or the score function (in the case of diffusion models) is inherently a hard problem. For example, in rectified flow, the first phase (1-RecFlow) requires the approximator to learn the flow from $x_0$ to $x_1$. The reflow process simplifies this by finding the right pairing between each $x_0$ and its corresponding transported image $x_1$. Distillation further simplifies the approximation for FTT to the task of mimicking the NN flow with a lower-rank structure. Finally, one-step generation makes inference faster and, as mentioned, eliminates the temporal modeling requirements.
 
-**Success criterion:** the FTT reflow model has a lower Sinkhorn Δ than the 2-RecFlow NN (ideally close to 1-RecFlow), while keeping the `dopri8` speed-up from reflow.
-
-#### Results
-_TODO_
+**To experiment method (TBD)**
