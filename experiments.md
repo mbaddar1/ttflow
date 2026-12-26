@@ -365,6 +365,84 @@ The width-128 time includes one slow run; its median is about 90 s. The depth 5 
 * **Operational note.** As in Experiments # 2–3, `inference_and_evaluation.py` often segfaults after finishing. In this experiment it also often **deadlocked while saving the inference figure**: 22 of 40 runs, always after the Sinkhorn results were logged. A watchdog killed those runs. Every one of the 40 models has complete Sinkhorn results.
 
 ___
+### Experiment # 5
+**Many-well, total dim 8, many-well dim 8: how much capacity does a 2-RecFlow student need? (fixed teacher, NN students of decreasing width)**
+
+**Question.** Straighter trajectories should make the velocity field simpler to approximate. If so, a reflow (2-RecFlow) model should need **less capacity** than a 1-RecFlow model. How does 2-RecFlow sample quality change as the student network gets narrower, when the teacher (and so the reflow couplings) stays fixed?
+
+This is the first part of the planned Experiment # 5 (NN teacher → smaller NN student, see [WORK_PLAN.md](WORK_PLAN.md)). It uses a single segment ($K = 1$, no PeRFlow segmentation) and $d = 8$ only.
+
+**Design.**
+* **Why a fixed teacher.** The default reflow in `vt_trainer.py` (`--reflow-iterations 1`) is a *self*-reflow: the same network generates its own couplings and then keeps training on them, so the teacher and the student are one network. Shrinking the width would then shrink the teacher too, and a worse result could come from worse couplings rather than from a too-small student. A new **fixed-teacher mode** in `vt_trainer.py` (`--teacher-artifact-path`, documented in its module docstring) separates the two.
+* **Teacher:** one 1-RecFlow model from Experiment # 4 (width 256, depth 2), the run with the **median** Sinkhorn Δ of the five (0.082; the five range from 0.056 to 0.158). The median was chosen over the best run so that the teacher is typical, not lucky.
+* **Couplings:** $z_0 \sim \mathcal N(0, I)$, $z_1 = $ the teacher's `dopri8` ODE solution from $z_0$ (1000 time points), 500,000 train and 200,000 test pairs. Generated **once** and cached, so every student trains on exactly the same pairs.
+* **Students:** new, randomly initialised `VelocityFieldRegressionNet`s of depth 2 and width ∈ {256, 128, 64, 32, 16}, trained once on the couplings (straight-line targets $z_1 - z_0$). **5 independent runs per width**, 25 students in total.
+* **Comparison:** the 1-RecFlow width sweep of Experiment # 4 (same data, same depth, 5 runs per width) and the teacher itself.
+
+**Setup**
+* Data snapshot: `data-snapshots/experimental/data_snapshot_many_well_data_dim_8_many_well_dim_8_n_train_500000_n_test_200000_n_eval_200000_timestamp_2026-11-18T20:31:13.605688.pkl` (same as Experiments # 3 and # 4)
+* Teacher: `models/experimental/nn_expressiveness_depth_2/vt_..._hidden_dim_256_depth_2_..._timestamp_2026-11-26T15:01:07.764511.pkl`
+* Student training: same as Experiment # 4 (Adam, lr 1e-3, batch size 2048, 200 epochs with no run stopped early, regularisation λ = 1e-3), global trajectory model, Gaussian prior
+* Inference: `dopri8`, 1000 time points, 200,000 samples, seed 42. Sinkhorn protocol as in the overview (15 blurs, 5 repeats of 10,000-sample subsets).
+* **Reported uncertainty is between training runs** (mean ± std over the 5 students of each width), as in Experiment # 4.
+* Model artifacts and cached couplings: `models/experimental/smaller_student_teacher_w256_d2/`. Each student artifact stores `models = [teacher, student]` and `reflows = 1`; inference uses the student.
+* Scripts: `scripts/experiment_smaller_student.sh` (teacher couplings, student training, then inference; settings `TEACHER`, `WIDTHS`, `DEPTH`, `N_RUNS`, `COUPLING_SOLVER`)
+* Source of results:
+  * Training: `logs/experiment_nn_expressiveness_2026-12-13T12-37-54.log`
+  * Inference: `logs/inference_eval_smaller_student_2026-12-13T12-37-54.log`
+
+#### Summary
+
+Sinkhorn Δ = generated–real minus real–real, averaged over blur ≤ 0.2 (7 blurs), per model, then mean ± std over the 5 students. *p* = Welch t-test on the 5 Sinkhorn Δ values. The 1-RecFlow columns are copied from Experiment # 4. **Teacher: Sinkhorn Δ 0.082, `dopri8` 115 s.**
+
+| Width | Params | Student test MSE | 2-RF Sinkhorn Δ | Best / worst run Δ | *p* vs 2-RF width 256 | 1-RF Sinkhorn Δ (Exp. # 4) | *p* 2-RF vs 1-RF | 2-RF `dopri8` time (s) | 1-RF `dopri8` time (s) |
+|---|---|---|---|---|---|---|---|---|---|
+| 256 | 70.4k | 0.00942 ± 0.00015 | 0.146 ± 0.007 | 0.138 / 0.155 | n/a | 0.102 ± 0.047 | 0.10 | 44 ± 1 | 94 ± 13 |
+| 128 | 18.8k | 0.00925 ± 0.00029 | 0.142 ± 0.006 | 0.138 / 0.153 | 0.39 | 0.115 ± 0.023 | 0.05 | 22 ± 1 | 135 ± 117 |
+| 64 | 5.3k | 0.00950 ± 0.00044 | 0.145 ± 0.004 | 0.142 / 0.152 | 0.75 | 0.126 ± 0.060 | 0.52 | 19 ± 1 | 69 ± 24 |
+| 32 | 1.6k | 0.00987 ± 0.00048 | 0.143 ± 0.005 | 0.137 / 0.149 | 0.35 | 0.162 ± 0.054 | 0.48 | 17 ± 1 | 44 ± 11 |
+| 16 | 0.6k | 0.01227 ± 0.00071 | 0.144 ± 0.003 | 0.141 / 0.148 | 0.58 | n/a | n/a | 18 ± 2 | n/a |
+
+The student test MSE is measured against the teacher couplings ($z_1 - z_0$ targets), so it is **not comparable** with the 1-RecFlow test MSE of Experiment # 4 (≈ 1.48), whose targets come from random (prior, data) pairs.
+
+#### Sinkhorn divergence: real vs generated (mean ± std over 5 students)
+
+| blur | real–real (floor) | teacher (1-RF, width 256) | width 256 | width 128 | width 64 | width 32 | width 16 |
+|---|---|---|---|---|---|---|---|
+| 0.01 | 0.3306 | 0.4086 | 0.4761 ± 0.0088 | 0.4740 ± 0.0066 | 0.4751 ± 0.0040 | 0.4728 ± 0.0042 | 0.4733 ± 0.0025 |
+| 0.02 | 0.3443 | 0.4344 | 0.4818 ± 0.0079 | 0.4786 ± 0.0088 | 0.4827 ± 0.0029 | 0.4809 ± 0.0049 | 0.4842 ± 0.0048 |
+| 0.05 | 0.3359 | 0.4208 | 0.4864 ± 0.0058 | 0.4835 ± 0.0054 | 0.4825 ± 0.0089 | 0.4811 ± 0.0059 | 0.4856 ± 0.0045 |
+| 0.06582 | 0.3356 | 0.4042 | 0.4862 ± 0.0077 | 0.4818 ± 0.0062 | 0.4833 ± 0.0051 | 0.4811 ± 0.0052 | 0.4803 ± 0.0030 |
+| 0.1 | 0.3364 | 0.4061 | 0.4784 ± 0.0051 | 0.4733 ± 0.0077 | 0.4762 ± 0.0049 | 0.4751 ± 0.0050 | 0.4771 ± 0.0032 |
+| 0.1646 | 0.3143 | 0.4037 | 0.4644 ± 0.0092 | 0.4590 ± 0.0053 | 0.4627 ± 0.0035 | 0.4608 ± 0.0076 | 0.4606 ± 0.0042 |
+| 0.2 | 0.2986 | 0.3945 | 0.4468 ± 0.0090 | 0.4430 ± 0.0069 | 0.4489 ± 0.0044 | 0.4420 ± 0.0042 | 0.4452 ± 0.0027 |
+| 0.3291 | 0.2260 | 0.3029 | 0.3621 ± 0.0086 | 0.3603 ± 0.0081 | 0.3583 ± 0.0041 | 0.3596 ± 0.0051 | 0.3621 ± 0.0057 |
+| 0.5 | 0.1473 | 0.2158 | 0.2584 ± 0.0062 | 0.2529 ± 0.0075 | 0.2559 ± 0.0046 | 0.2576 ± 0.0058 | 0.2559 ± 0.0059 |
+| 0.6582 | 0.1095 | 0.1586 | 0.1926 ± 0.0137 | 0.1869 ± 0.0076 | 0.1873 ± 0.0049 | 0.1860 ± 0.0072 | 0.1865 ± 0.0047 |
+| 1 | 0.0566 | 0.0836 | 0.0925 ± 0.0037 | 0.0900 ± 0.0038 | 0.0947 ± 0.0021 | 0.0908 ± 0.0042 | 0.0903 ± 0.0014 |
+| 1.316 | 0.0251 | 0.0376 | 0.0493 ± 0.0010 | 0.0483 ± 0.0025 | 0.0485 ± 0.0017 | 0.0474 ± 0.0009 | 0.0485 ± 0.0022 |
+| 2 | 0.0063 | 0.0136 | 0.0151 ± 0.0010 | 0.0150 ± 0.0008 | 0.0151 ± 0.0006 | 0.0145 ± 0.0010 | 0.0144 ± 0.0008 |
+| 5 | 0.0013 | 0.0070 | 0.0072 ± 0.0014 | 0.0060 ± 0.0010 | 0.0067 ± 0.0007 | 0.0064 ± 0.0010 | 0.0065 ± 0.0008 |
+| 10 | 0.0013 | 0.0052 | 0.0051 ± 0.0009 | 0.0047 ± 0.0008 | 0.0052 ± 0.0007 | 0.0047 ± 0.0004 | 0.0049 ± 0.0007 |
+
+The teacher column is a single model, so it has no std.
+
+#### Analysis
+* **A 2-RecFlow student needs very little capacity.** Sinkhorn Δ is flat from width 256 down to width 16 (0.142–0.146), and no width differs from width 256 (all *p* ≥ 0.35). The same holds blur by blur: at every blur the means of all five widths lie within about one std of each other. A 0.6k-parameter student matches a 70k-parameter one, about **110× fewer parameters**. In Experiment # 4, 1-RecFlow lost quality from width 256 to 32 (0.102 → 0.162, not significant with 5 runs). Here 2-RecFlow shows no trend at all, down to a width half the smallest one tested there. Within this setup, the hypothesis holds: the reflowed velocity field is much easier to approximate.
+* **But every student is worse than its teacher.** All 25 students lie between 0.137 and 0.155, against 0.082 for the teacher, including the width-256 students with the teacher's own architecture. Since the curve is flat, this gap is **not a capacity problem**. It comes from the reflow step itself: the teacher's couplings are not perfectly straight, so their straight-line interpolations still cross, and the student learns an averaged field. The size of the drop (+75%) matches the 2-RecFlow drop in Experiment # 3 (+80%). This also answers one of the open questions in the overview (point 4): hidden dim 128 was not the cause of the 2-RecFlow degradation in Experiment # 3.
+* **The gap is at fine scales only.** At blur ≤ 0.2 the students are about 0.05–0.08 above the teacher. At blur ≥ 2 they are within 0.002 of it, and at blur 5 and 10 they are equal or slightly better. The students keep the global layout of the wells (mean, spread, mass per well) and lose local detail, which fits an averaged, smoothed velocity field.
+* **Test MSE and Sinkhorn disagree again.** The student test MSE is flat from width 256 to 32 and then rises by about 25–30% at width 16 (0.0123), while Sinkhorn does not change. As in Experiment # 4, the training loss is not a good proxy for sample quality.
+* **2-RecFlow is much more consistent between runs.** The std of Sinkhorn Δ is 0.003–0.007, against 0.023–0.060 for 1-RecFlow in Experiment # 4. With a fixed teacher, the students differ only in initialisation and shuffling; the 1-RecFlow runs also differ in what they learn from random (prior, data) pairs. Most of the run-to-run noise in Experiment # 4 therefore comes from 1-RecFlow training itself. Note that the two *p*-value columns compare spreads of different kinds.
+* **The reflow pays off in speed.** `dopri8` is 2–6× faster than 1-RecFlow at the same width (17–44 s against 44–135 s), and 2.6× faster than the teacher even at the same width (44 s against 115 s). The smallest students are the fastest. This shows the learned trajectories are straighter.
+* **Implication for the next experiments.** A small student is enough, so capacity is not the problem to solve; the gap between student and teacher (the reflow floor) is. PeRFlow-style segmentation targets exactly that: within a short time segment the couplings cross less. The next step is to check whether segmenting brings the students closer to the teacher's 0.082, and how small the per-segment students can then be. This is also encouraging for low-rank FTT students.
+* **Caveats.**
+  * One teacher only. A different 1-RecFlow run might move the floor.
+  * Depth 2 and $d = 8$ only. $d = 16$ and $32$ are still to be run.
+  * Width 16 is the smallest width tested, so the point where students finally break down is not known yet.
+  * Trajectory straightness was not measured directly. The `dopri8` speed-up is indirect evidence. A direct metric such as Liu et al.'s $\mathbb E\,\lVert (x_1 - x_0) - v(x_t, t)\rVert^2$ is not implemented yet.
+* **Operational note.** All 25 inference runs deadlocked while saving the inference figure, always after the Sinkhorn results were logged, and were killed by a watchdog. The script's summary therefore reports 0/25 successful runs, but all 25 students have complete Sinkhorn results.
+
+___
 ### Experiment # 6 (planned)
 **FTT as the $v_t$ approximator during reflow, with temporal segmentation (NN teacher → FTT student)**
 
