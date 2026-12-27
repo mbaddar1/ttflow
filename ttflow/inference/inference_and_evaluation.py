@@ -45,17 +45,35 @@ class InferenceHandler:
         else:
             raise NotImplementedError(f"{self.inference_mode} not implemented yet!")
 
+    # fixed-step solvers: they step exactly on the t grid (len(t_eval) - 1 steps)
+    FIXED_GRID_METHODS = ("euler", "midpoint", "rk4", "explicit_adams", "implicit_adams")
+
     @torch.no_grad()
     def infer(self, x0: torch.Tensor, t_eval: torch.Tensor,
               rtol: float = 1e-7,
-              atol: float = 1e-9, ode_solver_method: Optional[str] = None) -> Iterable[torch.Tensor]:
+              atol: float = 1e-9, ode_solver_method: Optional[str] = None,
+              endpoint_only: bool = False) -> Iterable[torch.Tensor]:
+        """Solve the ODE from x0 over t_eval.
+
+        endpoint_only=False (default): returns the solution at every point of t_eval, shape [len(t_eval), N*D].
+        endpoint_only=True: returns only the solution at t_eval[0] and t_eval[-1], shape [2, N*D], so memory does
+            not grow with len(t_eval). The numerical result is the same: a fixed-step solver still steps on the
+            full t_eval grid (passed as its grid_constructor), and an adaptive solver (e.g. dopri8) chooses its
+            own steps either way.
+        """
         # TODO handle global and piecewise linear trajectory
         self.x_shape = x0.shape  # FIXME a work around
         self.pbar = tqdm(total=t_eval[-1].item() - t_eval[0].item(), desc=f"Solving ODE | Method = {ode_solver_method}")
         self.last_t = t_eval[0]
         if self.inference_mode == "one-trajectory":
             x0_flat = x0.ravel()
-            traj = odeint(func=self.__fnn, y0=x0_flat, t=t_eval, method=ode_solver_method, rtol=rtol, atol=atol)
+            t_out, options = t_eval, None
+            if endpoint_only:
+                t_out = t_eval[[0, -1]]
+                if ode_solver_method in InferenceHandler.FIXED_GRID_METHODS:
+                    options = {"grid_constructor": lambda func, y0, t: t_eval}
+            traj = odeint(func=self.__fnn, y0=x0_flat, t=t_out, method=ode_solver_method, rtol=rtol, atol=atol,
+                          options=options)
             return traj
         else:
             raise NotImplementedError(f"{self.inference_mode} not implemented yet!")
@@ -207,6 +225,13 @@ def parse_args():
         help="ODESOLVE method for inference",
         required=False
     )
+    parser.add_argument(
+        "--skip-figures",
+        action="store_true",
+        help="Skip the trajectory plot and the inference figure (only inference + Sinkhorn evaluation). "
+             "Also keeps only the ODE end point, so memory does not grow with --n-time-points. "
+             "Avoids the occasional deadlock while saving the inference figure.",
+    )
     return parser.parse_args()
 
 
@@ -293,7 +318,8 @@ if __name__ == "__main__":
             f"len(t_eval) = {len(t_eval)} | "
             f"ode_solve_method = {args.ode_solver_method}***")
         start_time = datetime.now()
-        traj = inference_handler.infer(x0=x0, t_eval=t_eval, ode_solver_method=ode_solver_method)
+        traj = inference_handler.infer(x0=x0, t_eval=t_eval, ode_solver_method=ode_solver_method,
+                                       endpoint_only=args.skip_figures)
         end_time = datetime.now()
         inference_time_seconds = (end_time - start_time).total_seconds()
     else:
@@ -301,19 +327,20 @@ if __name__ == "__main__":
     ################################
     #### Trajectory plotting #######
     ################################
-    # Viz the trajectory (sample of it)
-    trajectory_plotting_sample_size = 100
-    trajectory_reshaped = InferenceHandler.reshape_trajectory(trajectory=traj, tensor_shape=x0.shape)
-    sample_trajectory = Visualizer.sample_trajectory(trajectory=trajectory_reshaped,
-                                                     sample_size=trajectory_plotting_sample_size)
-    data_params_text = ", ".join(f"{k}={v}" for k, v in data_params.items())
-    trajectory_output_filename = (f"trajectory_{dataset_name}_{model_arch_name}_"
-                                  f"num_reflows_{num_reflows}_{data_params_text}_{ode_solver_method}_"
-                                  f"{TIMESTAMP}.png")
-    trajectory_output_filepath = os.path.join(TRAJECTORY_FIGUERES_DIR, trajectory_output_filename)
-    # Omit 1d trajectory plotting, focus on the 2d one
-    # Visualizer.plot_trajectory_1d_vs_time(trajectory=sample_trajectory, t_evals=t_eval)
-    Visualizer.plot_trajectory_2d_space(trajectory=sample_trajectory, output_path=trajectory_output_filepath)
+    # Viz the trajectory (sample of it); skipped with --skip-figures (traj then holds only the end points)
+    if not args.skip_figures:
+        trajectory_plotting_sample_size = 100
+        trajectory_reshaped = InferenceHandler.reshape_trajectory(trajectory=traj, tensor_shape=x0.shape)
+        sample_trajectory = Visualizer.sample_trajectory(trajectory=trajectory_reshaped,
+                                                         sample_size=trajectory_plotting_sample_size)
+        data_params_text = ", ".join(f"{k}={v}" for k, v in data_params.items())
+        trajectory_output_filename = (f"trajectory_{dataset_name}_{model_arch_name}_"
+                                      f"num_reflows_{num_reflows}_{data_params_text}_{ode_solver_method}_"
+                                      f"{TIMESTAMP}.png")
+        trajectory_output_filepath = os.path.join(TRAJECTORY_FIGUERES_DIR, trajectory_output_filename)
+        # Omit 1d trajectory plotting, focus on the 2d one
+        # Visualizer.plot_trajectory_1d_vs_time(trajectory=sample_trajectory, t_evals=t_eval)
+        Visualizer.plot_trajectory_2d_space(trajectory=sample_trajectory, output_path=trajectory_output_filepath)
 
     ######################
     #### Evaluation ######
@@ -336,6 +363,8 @@ if __name__ == "__main__":
         f"  Inference Samples    : {x1.shape[0]:,}\n"
         f"  Inference Time       : {inference_time_seconds:.2f}s\n"
         f"  Evaluations (t)      : {len(t_eval)}\n"
+        f"  Solver Steps         : "
+        f"{len(t_eval) - 1 if ode_solver_method in InferenceHandler.FIXED_GRID_METHODS else 'adaptive'}\n"
         f"  Eval Results         : {eval_result}\n"
         f"{'=' * SEP_LINE_LEN}"
     )
@@ -343,6 +372,10 @@ if __name__ == "__main__":
     #######################################
     ### Generation Results Visualization ##
     #######################################
+    if args.skip_figures:
+        logger.info("--skip-figures given: no inference figure.")
+        logger.info(f"Inference and evaluation process finished successfully!")
+        sys.exit(0)
 
     filename = (f"inference_"
                 f"{dataset_name}_"

@@ -27,7 +27,7 @@ Tickets: <https://github.com/mbaddar1/ttflow/issues>
 - *Minimal expressive power:* the TT ranks (and basis degree) at which the segment's fit error stops improving.
 - *Approximate:* reaching a fixed tolerance on the per-segment velocity error, or on final sample quality (Sinkhorn gap).
 
-**How it is tested.** (a) separate FTTs vs. one time-parameterised FTT (Experiment 6); (b) rank-per-segment profile from DMRG (Experiment 6); (c) vs. the smallest NN student (Experiment 5). If (c) fails, the conclusion is that segmentation helps but FTTs don't exploit it better than small NNs.
+**How it is tested.** (a) separate FTTs vs. one time-parameterised FTT (Experiment 7); (b) rank-per-segment profile from DMRG (Experiment 7); (c) vs. the smallest NN student (Experiment 5). If (c) fails, the conclusion is that segmentation helps but FTTs don't exploit it better than small NNs.
 
 **Caution.** DMRG finds a rank that fits the training data, not necessarily the true minimum. Report rank stability across seeds and truncation thresholds, and check that ALS at the fixed rank reaches the same error.
 
@@ -77,7 +77,7 @@ Tickets: <https://github.com/mbaddar1/ttflow/issues>
 
 - [ ] Write the Experiment 5 entry in [`experiments.md`](experiments.md): setup, quality vs. size vs. $K$ tables, speed results, figures and conclusions.
 
-### 5. Experiment 6: PeRFlow segmentation, NN teacher → FTT student — _ticket: TBD_
+### 5. Experiment 7: PeRFlow segmentation, NN teacher → FTT student — _ticket: TBD_
 
 - [ ] Same teachers, datasets ($d \in \{8, 16, 32\}$) and PeRFlow segment loss as Experiment 5, but the student is a **functional tensor train (FTT)**.
 - [ ] Compare two architectural paradigms:
@@ -85,19 +85,19 @@ Tickets: <https://github.com/mbaddar1/ttflow/issues>
   - **(b) One FTT with time as an input**, similar to the PeRFlow paper.
 - [ ] Use the best NN student from Experiment 5 as the baseline (quality, speed, number of parameters).
 - [ ] Use DMRG rank adaptation to find the minimal TT rank per segment at a fixed tolerance (tests hypothesis parts a–c).
-- **Deliverable:** code plus results in `experiments_and_results/` (Experiment 6).
+- **Deliverable:** code plus results in `experiments_and_results/` (Experiment 7).
 
-### 6. Document Experiment 6 and ALS / DMRG convergence — _ticket: TBD_
+### 6. Document Experiment 7 and ALS / DMRG convergence — _ticket: TBD_
 
-- [ ] Write the Experiment 6 entry in [`experiments.md`](experiments.md).
+- [ ] Write the Experiment 7 entry in [`experiments.md`](experiments.md).
 - [ ] Report how **ALS** and **DMRG** converge on this specific problem: loss vs. sweeps, rank behaviour, runtime and stability, for both paradigms (a) and (b).
 - [ ] Report the rank-per-segment profile, rank stability across seeds and truncation thresholds, and whether ALS at the DMRG-chosen rank reaches the same error.
 - [ ] State whether hypothesis parts (a), (b) and (c) hold.
 
 ### Later: more expressive NN architectures — _ticket: TBD_
 
-- [ ] Repeat Experiments 5 and 6 with a more sophisticated velocity network (e.g. U-Net) as teacher and/or NN student.
-  All NNs in Experiments 5 and 6 are the simple `VelocityFieldRegressionNet`.
+- [ ] Repeat Experiments 5 and 7 with a more sophisticated velocity network (e.g. U-Net) as teacher and/or NN student.
+  All NNs in Experiments 5 and 7 are the simple `VelocityFieldRegressionNet`.
 
 ---
 

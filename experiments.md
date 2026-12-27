@@ -443,15 +443,107 @@ The teacher column is a single model, so it has no std.
 * **Operational note.** All 25 inference runs deadlocked while saving the inference figure, always after the Sinkhorn results were logged, and were killed by a watchdog. The script's summary therefore reports 0/25 successful runs, but all 25 students have complete Sinkhorn results.
 
 ___
-### Experiment # 6 (planned)
+### Experiment # 6
+**Many-well d/d for d ∈ {4, 8, 16}: how does the number of inference (ODE) steps affect sample quality, for 1-RecFlow and 2-RecFlow?**
+
+**Question.** Experiments # 1–# 5 all used 1000 time points. Euler with 1000 steps, `rk4` and `dopri8` gave the same quality (overview, point 3), so 1000 steps is clearly more than needed. But how few steps are enough? The selling point of reflow is that straighter trajectories can be integrated with **few** steps. Does 2-RecFlow reach its best quality with fewer Euler steps than 1-RecFlow, and below how many steps does it beat 1-RecFlow?
+
+**Design.**
+* **Steps:** Euler with $N \in \{2, 4, 8, \dots, 1024\}$ steps (`--n-time-points N+1`, uniform grid on $[0, 1]$), plus one `dopri8` run (1000 time points, adaptive) as the converged reference. The number of generated samples stays at 200,000.
+* **Data:** many-well with total dim = many-well dim = $d$, for $d \in \{4, 8, 16\}$ ($2^{d/2}$ wells: 4, 16 and 256).
+* **Models per $d$** (all `VelocityFieldRegressionNet`, width 256, depth 2: the best configuration from Experiment # 4):
+  * **1-RecFlow:** $d = 8$ reuses the Experiment # 5 teacher (the median of the five Experiment # 4 runs). $d = 4$ and $d = 16$: one new training run each.
+  * **2-RecFlow:** a student of the same architecture, trained with the fixed-teacher mode of `vt_trainer.py` on the 1-RecFlow model's `dopri8` couplings (as in Experiment # 5). $d = 8$ reuses the median width-256 student of Experiment # 5. $d = 4$ and $d = 16$: one new training run each.
+* The same model is evaluated at every step count, so the step count is the only thing that changes along a column.
+
+**Setup**
+* Data snapshots (`data-snapshots/experimental/`):
+  * $d = 4$: `data_snapshot_many_well_data_dim_4_many_well_dim_4_n_train_500000_n_test_200000_n_eval_200000_timestamp_2026-12-26T19:05:31.422669.pkl` (new)
+  * $d = 8$: `data_snapshot_many_well_data_dim_8_many_well_dim_8_n_train_500000_n_test_200000_n_eval_200000_timestamp_2026-11-18T20:31:13.605688.pkl` (same as Experiments # 3–# 5)
+  * $d = 16$: `data_snapshot_many_well_data_dim_16_many_well_dim_16_n_train_500000_n_test_200000_n_eval_200000_timestamp_2026-12-26T19:05:52.357135.pkl` (new)
+* Models:
+  * $d = 8$: teacher and student as in Experiment # 5 (`..._timestamp_2026-11-26T15:01:07.764511.pkl` and `models/experimental/smaller_student_teacher_w256_d2/..._student_reflows_1_..._timestamp_2026-12-13T15:46:54.653706.pkl`)
+  * $d = 4$ and $d = 16$: `models/experimental/inference_steps/d{4,16}/1rf/` and `.../2rf/`, with the cached teacher couplings in `models/experimental/inference_steps/d{4,16}/teacher_couplings_dopri8.pkl`
+* Training: same as Experiments # 4 and # 5 (Adam, lr 1e-3, batch size 2048, 200 epochs, λ = 1e-3), global trajectory model, Gaussian prior. Teacher couplings: `dopri8`, 500,000 train and 200,000 test pairs.
+* Inference: 200,000 samples, seed 42, new flag `--skip-figures` (see below). Sinkhorn protocol as in the overview (15 blurs, 5 repeats of 10,000-sample subsets).
+* **Reported uncertainty is between Sinkhorn repeats of one model** (as in Experiments # 1–# 3), not between training runs (as in Experiments # 4 and # 5). The ± below is the std over the 5 repeats, averaged over the 7 blurs ≤ 0.2.
+* Code changes (`ttflow/inference/inference_and_evaluation.py`):
+  * `--skip-figures`: skips both inference figures (this also avoids the figure-saving deadlock of Experiment # 5) and keeps only the ODE endpoint instead of the full trajectory, so memory does not grow with the step count. For fixed-grid solvers the full grid is still stepped through (`grid_constructor`). Checked: the endpoint-only samples are bit-identical to the full-trajectory ones for `euler`, `rk4` and `dopri8`.
+  * The run summary also prints the number of solver steps.
+* Script: `scripts/experiment_inference_steps.sh` (trains the missing models, then runs all inference; settings `DIMS`, `STEPS`, `SKIP_TRAINING`)
+* Source of results (training and inference): `logs/experiment_inference_steps_2026-12-26T19-23-34.log`. All 66 inference runs finished successfully.
+
+#### Sinkhorn Δ vs number of Euler steps
+
+Sinkhorn Δ = generated–real minus real–real, averaged over blur ≤ 0.2 (7 blurs); lower is better. **Bold** = the better of 1-RF and 2-RF at that $d$ and step count (not always significant, see the analysis).
+
+| Euler steps | d=4 1-RF | d=4 2-RF | d=8 1-RF | d=8 2-RF | d=16 1-RF | d=16 2-RF |
+|---|---|---|---|---|---|---|
+| 2 | 1.034 ± 0.023 | **0.060 ± 0.002** | 1.650 ± 0.036 | **0.227 ± 0.007** | 2.606 ± 0.045 | **0.754 ± 0.017** |
+| 4 | 0.386 ± 0.021 | **0.049 ± 0.003** | 0.529 ± 0.027 | **0.187 ± 0.008** | 0.922 ± 0.033 | **0.675 ± 0.018** |
+| 8 | 0.133 ± 0.018 | **0.043 ± 0.004** | 0.173 ± 0.021 | **0.164 ± 0.009** | **0.385 ± 0.030** | 0.644 ± 0.017 |
+| 16 | 0.058 ± 0.016 | **0.041 ± 0.005** | **0.077 ± 0.016** | 0.157 ± 0.009 | **0.261 ± 0.020** | 0.617 ± 0.013 |
+| 32 | **0.022 ± 0.010** | 0.042 ± 0.007 | **0.063 ± 0.016** | 0.152 ± 0.013 | **0.240 ± 0.022** | 0.613 ± 0.016 |
+| 64 | **0.014 ± 0.007** | 0.043 ± 0.006 | **0.065 ± 0.011** | 0.152 ± 0.009 | **0.247 ± 0.015** | 0.613 ± 0.015 |
+| 128 | **0.013 ± 0.008** | 0.040 ± 0.007 | **0.070 ± 0.016** | 0.152 ± 0.013 | **0.260 ± 0.022** | 0.606 ± 0.016 |
+| 256 | **0.009 ± 0.006** | 0.042 ± 0.007 | **0.076 ± 0.016** | 0.149 ± 0.009 | **0.259 ± 0.013** | 0.610 ± 0.018 |
+| 512 | **0.008 ± 0.006** | 0.040 ± 0.007 | **0.078 ± 0.018** | 0.147 ± 0.012 | **0.274 ± 0.017** | 0.605 ± 0.018 |
+| 1024 | **0.007 ± 0.005** | 0.042 ± 0.007 | **0.082 ± 0.016** | 0.150 ± 0.011 | **0.275 ± 0.019** | 0.613 ± 0.019 |
+| `dopri8` (adaptive) | **0.008 ± 0.006** | 0.041 ± 0.008 | **0.082 ± 0.018** | 0.148 ± 0.009 | **0.274 ± 0.020** | 0.612 ± 0.018 |
+
+#### Summary
+
+*p* = Welch t-test from the mean and std of the 5 Sinkhorn repeats (approximate, see caveats). "Steps to converge" = smallest $N$ from which every larger $N$ stays within ±0.01 of the `dopri8` value.
+
+| $d$ (wells) | 1-RF Δ (`dopri8`) | 2-RF Δ (`dopri8`) | *p* 1-RF vs 2-RF | 1-RF steps to converge | 2-RF steps to converge | 2-RF better for | 1-RF best Euler $N$ (Δ) | `dopri8` time 1-RF / 2-RF (s) |
+|---|---|---|---|---|---|---|---|---|
+| 4 (4) | 0.008 | 0.041 | 1e-4 | 64 | 4 | $N \le 8$ (16: *p* = 0.07) | 1024 (0.007) | 80 / 23 (3.4×) |
+| 8 (16) | 0.082 | 0.148 | 5e-4 | 256 (16 within 10%) | 16 | $N \le 4$ (8: *p* = 0.44) | 32 (0.063, *p* = 0.12 vs `dopri8`) | 82 / 28 (2.9×) |
+| 16 (256) | 0.274 | 0.612 | 3e-9 | 512 (16 within 10%) | 16 | $N \le 4$ | 32 (0.240, *p* = 0.03 vs `dopri8`) | 100 / 37 (2.7×) |
+
+#### Inference time (s), 200,000 samples
+
+| Euler steps | d=4 1-RF | d=4 2-RF | d=8 1-RF | d=8 2-RF | d=16 1-RF | d=16 2-RF |
+|---|---|---|---|---|---|---|
+| 2 | 0.21 | 0.18 | 0.18 | 0.18 | 0.17 | 0.17 |
+| 4 | 0.20 | 0.19 | 0.20 | 0.19 | 0.19 | 0.19 |
+| 8 | 0.24 | 0.23 | 0.25 | 0.23 | 0.23 | 0.23 |
+| 16 | 0.32 | 0.30 | 0.32 | 0.30 | 0.32 | 0.30 |
+| 32 | 0.49 | 0.44 | 0.49 | 0.44 | 0.49 | 0.44 |
+| 64 | 0.82 | 0.72 | 0.82 | 0.74 | 0.83 | 0.75 |
+| 128 | 1.48 | 1.30 | 1.51 | 1.32 | 1.52 | 1.36 |
+| 256 | 2.88 | 2.53 | 2.87 | 2.49 | 2.91 | 2.67 |
+| 512 | 5.43 | 4.75 | 5.57 | 4.83 | 5.71 | 5.02 |
+| 1024 | 10.88 | 9.44 | 11.03 | 9.62 | 11.29 | 9.97 |
+| `dopri8` (adaptive) | 80.35 | 23.32 | 82.31 | 28.37 | 100.25 | 37.32 |
+
+Euler time depends only on the step count. The `dopri8` row is the adaptive reference.
+
+#### Analysis
+* **2-RecFlow converges in far fewer steps.** Its Sinkhorn Δ is within 0.01 of its `dopri8` value from 4 Euler steps ($d = 4$) or 16 Euler steps ($d = 8$, 16). 1-RecFlow needs 64 steps at $d = 4$; at $d = 8$ and 16 it gets close (within 10%) at 16 steps, but its curve keeps moving until 256–512 steps. At 2 steps the difference is dramatic: 1-RecFlow is useless (Δ 1.0–2.6), while 2-RecFlow is already near its plateau at $d = 4$ (0.060 vs 0.041) and at $d = 8$ (0.227 vs 0.148). This is the clearest evidence so far that the reflow straightens the trajectories.
+* **But 2-RecFlow converges to a worse plateau.** At every $d$ the converged 2-RecFlow quality is much worse than 1-RecFlow (0.041 vs 0.008, 0.148 vs 0.082, 0.612 vs 0.274; all *p* ≤ 5e-4). The gap grows with dimension: +0.03, +0.07, +0.34. This is the same reflow floor as in Experiments # 3 and # 5, and at $d = 16$ it dominates.
+* **The crossover moves to fewer steps as $d$ grows.** 2-RecFlow is better only with very few steps: up to 8 steps at $d = 4$, up to 4 steps at $d = 8$ and $d = 16$. With 16 or more steps, 1-RecFlow wins everywhere ($d = 4$ at 16 steps is not significant, *p* = 0.07). Because Euler is cheap here (0.3 s for 16 steps, 11 s for 1024), the practical recommendation with these models is **1-RecFlow with 16–64 Euler steps**. 2-RecFlow is only worth it if the step budget is 2–4.
+* **Good quality needs about 16–64 Euler steps for 1-RecFlow, not 1000.** At $d = 8$ and 16, 32 steps is already as good as `dopri8` (or better, next point), at 1/160–1/200 of the `dopri8` time. At $d = 4$, 64 steps is within 0.006 of `dopri8`.
+* **1-RecFlow is not monotone in the step count at $d = 8$ and 16.** Δ is lowest around 32 steps (0.063 and 0.240) and rises again towards the `dopri8` value (0.082 and 0.274) as the solve gets more accurate. The drop is significant at $d = 16$ (*p* = 0.03) but not at $d = 8$ (*p* = 0.12). A possible reading is that the Euler discretisation error partly cancels the model error, for example by pulling mass that the model leaves between wells back towards the well centres. This was not checked (no figures in this experiment). At $d = 4$, where the model error is small, the curve is monotone.
+* **`dopri8` confirms the straightening.** With the same architecture, `dopri8` is 2.7–3.4× faster on the 2-RecFlow model, so the adaptive solver needs about 3× fewer steps. Euler time depends only on the step count (about 0.01 s per step for 200,000 samples).
+* **Consistency with earlier experiments.** The $d = 8$ `dopri8` values (1-RF 0.082, 2-RF 0.148) match those reported for the same models in Experiments # 4 and # 5 (0.082 and 0.147).
+* **Implication for Experiment # 7 (FTT student).** A 2-RecFlow student is only useful for 1–4 step sampling, and should then be compared with 1-RecFlow at the same step count. To be useful with more steps, the reflow floor has to come down first (segmentation).
+* **Caveats.**
+  * **One trained model per $(d, \text{RecFlow level})$.** Experiment # 4 showed a large run-to-run spread for 1-RecFlow (std 0.047 at width 256, $d = 8$), so the 1-RF vs 2-RF gap at a given $d$ could move with a different run. The trends along the step axis are within one model and are more reliable.
+  * The *p*-values use the std of the 5 Sinkhorn repeats averaged over blurs, not a per-blur test, and the repeats share the same 200,000 generated samples. They measure evaluation noise only.
+  * Width 256 and depth 2 were chosen at $d = 8$ (Experiment # 4). They may be too small for $d = 16$ (256 wells), which would explain part of the large Δ there for both models.
+  * Only Euler on a uniform grid was swept. A non-uniform grid or `rk4` with few steps might move the crossover.
+
+___
+### Experiment # 7 (planned)
 **FTT as the $v_t$ approximator during reflow, with temporal segmentation (NN teacher → FTT student)**
 
-> Renumbered from Experiment # 4. The NN teacher → smaller NN student version of the same segmentation idea comes first, as Experiment # 5 (see [WORK_PLAN.md](WORK_PLAN.md)); its best NN student is the baseline here. Experiment # 4 is now the width and depth study of the regression NN.
+> Renumbered from Experiment # 4, then from # 6 when the inference-steps study became Experiment # 6. The NN teacher → smaller NN student version of the same segmentation idea comes first, as Experiment # 5 (see [WORK_PLAN.md](WORK_PLAN.md)); its best NN student is the baseline here. Experiment # 4 is now the width and depth study of the regression NN.
 
 #### Motivation
 Experiment # 3 (many-well, total dim 8, many-well dim 8) shows that the reflow step with the regression NN gives degenerate results. 2-RecFlow is worse than 1-RecFlow both visually (see the inference figures) and in Sinkhorn divergence: the average Sinkhorn Δ grows from 0.081–0.088 to 0.149–0.153 (+80%), and it is significantly worse at 14–15 of 15 blur values for every solver. Experiment # 2 shows the same trend, more weakly (+30%).
 
-Experiment # 6 therefore tests a different approximator for $v_t$ during the reflow process: a **functional tensor train (FTT)** instead of the NN.
+Experiment # 7 therefore tests a different approximator for $v_t$ during the reflow process: a **functional tensor train (FTT)** instead of the NN.
 
 #### Inspiration
 - **PeRFlow** ([Yan et al., 2024](https://arxiv.org/abs/2405.07510)): splits the time interval into $K$ segments $0 = t_0 < t_1 < \dots < t_K = 1$ and performs the reflow (straightening) separately inside each segment, using a pretrained flow as the teacher.
